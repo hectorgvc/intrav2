@@ -1,0 +1,430 @@
+// ---> [ MÓDULO: ADMIN ] <---
+
+// Roles: 'it' = acceso total | 'rrhh' = Noticias + Menú del Día + Desvinculaciones
+
+function renderAdmin() {
+  if (!adminLoggedIn) return;
+  _buildAdminTabs();
+  switchAdminTab(window.currentAdminTab || 'noticias', null);
+}
+
+function loginAdmin() {
+  const pw = document.getElementById('adminPassword').value.trim();
+  let role = null;
+
+  if (pw === ADMIN_PASSWORDS.it) role = 'it';
+  if (pw === ADMIN_PASSWORDS.rrhh) role = 'rrhh';
+
+  // Cocina no usa Admin Hub — redirigir al módulo de menú directamente
+  if (pw === ADMIN_PASSWORDS.cocina) {
+    document.getElementById('adminPassword').value = '';
+    document.getElementById('adminError').classList.add('hidden');
+    menuRole = 'cocina';
+    menuLoggedIn = true;
+    navigateTo('menu', document.querySelector('[data-view="menu"]'));
+    showToast('✅ Bienvenido — Cocina');
+    return;
+  }
+
+  if (role) {
+    adminLoggedIn = true;
+    adminRole = role;
+
+    document.getElementById('adminLogin').classList.add('hidden');
+    document.getElementById('adminPanel').classList.remove('hidden');
+    document.getElementById('adminError').classList.add('hidden');
+
+    _buildAdminTabs();
+    const firstTab = document.querySelector('.admin-tab');
+    switchAdminTab('noticias', firstTab);
+  } else {
+    document.getElementById('adminError').classList.remove('hidden');
+  }
+}
+
+function logoutAdmin() {
+  adminLoggedIn = false;
+  adminRole = null;
+  document.getElementById('adminLogin').classList.remove('hidden');
+  document.getElementById('adminPanel').classList.add('hidden');
+  document.getElementById('adminPassword').value = '';
+}
+
+function _buildAdminTabs() {
+  const tabBar = document.querySelector('#adminPanel .flex.items-center');
+  if (!tabBar) return;
+
+  const tabsDiv = tabBar.querySelector('.flex');
+  if (!tabsDiv) return;
+
+  tabsDiv.innerHTML = '';
+
+  const tabsIT = [
+    { id: 'noticias', label: 'Noticias (Hero)' },
+    { id: 'menuDelDia', label: 'Menú del Día' },
+    { id: 'desvinculaciones', label: 'Desvinculaciones' },
+    { id: 'portalesAdmin', label: 'Portal Links' }
+  ];
+
+  const tabsRRHH = [
+    { id: 'noticias', label: 'Noticias (Hero)' },
+    { id: 'menuDelDia', label: 'Menú del Día' },
+    { id: 'desvinculaciones', label: 'Desvinculaciones' }
+  ];
+
+  const tabs = adminRole === 'it' ? tabsIT : tabsRRHH;
+
+  tabs.forEach((t, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'admin-tab' + (i === 0 ? ' active' : '');
+    btn.textContent = t.label;
+    btn.setAttribute('data-tab', t.id);
+    btn.onclick = function () { switchAdminTab(t.id, this); };
+    tabsDiv.appendChild(btn);
+  });
+
+  const badge = document.createElement('span');
+  badge.className = 'ml-3 role-badge ' + (adminRole === 'it' ? 'role-badge-it' : 'role-badge-rrhh');
+  badge.innerHTML = `
+    <i data-lucide="${adminRole === 'it' ? 'shield-check' : 'users'}" class="w-4 h-4"></i>
+    <span>${adminRole === 'it' ? 'IT Admin' : 'RRHH'}</span>
+  `;
+  tabsDiv.appendChild(badge);
+}
+
+function switchAdminTab(tabId, btn) {
+  if (btn) {
+    document.querySelectorAll('.admin-tab').forEach(t => t.classList.remove('active'));
+    btn.classList.add('active');
+  }
+
+  const container = document.getElementById('adminContentContainer');
+  window.currentAdminTab = tabId;
+
+  if (tabId === 'noticias') container.innerHTML = buildAdminNoticias();
+  if (tabId === 'menuDelDia') container.innerHTML = buildAdminMenuDelDia();
+  if (tabId === 'desvinculaciones') renderDesvinculaciones();
+  if (tabId === 'portalesAdmin') container.innerHTML = buildAdminPortales();
+
+  if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+// ---------------------------
+// ADMIN: Noticias (Hero Dashboard)
+// ---------------------------
+function buildAdminNoticias() {
+  const editing = Number(window.editingNoticiaId || 0);
+  return `
+    <div class="card p-6 mb-6 shadow-sm border border-gray-200">
+      <h3 class="font-bold text-lg mb-4 text-[#004f5a] flex items-center gap-2"><i data-lucide="megaphone" class="w-5 h-5"></i> ${editing ? 'Editar Comunicado' : 'Agregar Nuevo Comunicado'}</h3>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+        <input id="anTitle" type="text" placeholder="Título del aviso" class="input-field md:col-span-2">
+        <input id="anAuthor" type="text" placeholder="Autor / Departamento (Ej. RRHH)" class="input-field">
+        <input id="anImage" type="text" placeholder="URL de la imagen (Opcional)" class="input-field">
+        <textarea id="anDetail" placeholder="Detalle de la noticia (texto extendido para 'Ver más')" class="input-field md:col-span-2 min-h-[110px]"></textarea>
+      </div>
+      <div class="flex flex-wrap gap-3">
+        <button id="newsSubmitBtn" onclick="guardarNoticia()" class="btn-primary w-full md:w-auto">${editing ? 'Actualizar Comunicado' : 'Publicar Comunicado'}</button>
+        ${editing ? '<button onclick="cancelEditNoticia()" class="btn-outline w-full md:w-auto">Cancelar edición</button>' : ''}
+      </div>
+    </div>
+    <div class="card overflow-x-auto border-gray-200">
+      <table class="data-table">
+        <thead><tr><th>Título</th><th>Autor</th><th>Detalle</th><th>Fecha Publicación</th><th>Acciones</th></tr></thead>
+        <tbody>
+          ${noticias.map(n => `
+            <tr>
+              <td class="font-bold text-[#111] max-w-[200px] truncate" title="${n.titulo}">${n.titulo}</td>
+              <td class="text-sm font-medium text-gray-600">${n.autor}</td>
+              <td class="text-sm text-gray-600">${(n.detalle || '').slice(0, 90)}${(n.detalle || '').length > 90 ? '…' : ''}</td>
+              <td class="text-sm border-l-0">${n.fecha}</td>
+              <td class="flex flex-wrap gap-2">
+                <button onclick="editNoticia(${n.id})" class="text-[#004f5a] border border-[#004f5a] rounded px-3 py-1 hover:bg-[#e0f5f6] text-xs font-bold uppercase transition">Editar</button>
+                <button onclick="eliminarNoticia(${n.id})" class="text-[#EB2027] border border-[#EB2027] rounded px-3 py-1 hover:bg-red-50 text-xs font-bold uppercase transition">Eliminar</button>
+              </td>
+            </tr>
+          `).join('')}
+          ${noticias.length === 0 ? '<tr><td colspan="5" class="text-center py-6 text-gray-500 italic">No hay comunicados activos.</td></tr>' : ''}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function guardarNoticia() {
+  const t = document.getElementById('anTitle').value.trim();
+  const a = document.getElementById('anAuthor').value.trim() || 'Institucional';
+  const i = document.getElementById('anImage').value.trim() || `https://ui-avatars.com/api/?name=${a}&background=2a7d7b&color=fff&size=200`;
+  const d = document.getElementById('anDetail').value.trim();
+
+  if (!t) return showToast('⚠️ El título es obligatorio');
+
+  const editingId = Number(window.editingNoticiaId || 0);
+  const btn = document.getElementById('newsSubmitBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+
+  try {
+    if (editingId) {
+      const idx = noticias.findIndex(n => Number(n.id) === editingId);
+      if (idx === -1) {
+        window.editingNoticiaId = null;
+        showToast('⚠️ No se encontró la noticia a editar');
+        switchAdminTab('noticias');
+        return;
+      }
+      await updateNoticia({ ...noticias[idx], titulo: t, autor: a, imagen: i, detalle: d });
+      window.editingNoticiaId = null;
+      showToast('✅ Aviso actualizado');
+      switchAdminTab('noticias');
+      return;
+    }
+
+    const now = new Date();
+    const meses = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    await saveNoticia({
+      id: Date.now(),
+      titulo: t,
+      autor: a,
+      imagen: i,
+      detalle: d,
+      fecha: `${now.getDate()} ${meses[now.getMonth()]} ${now.getFullYear()}`
+    });
+
+    showToast('✅ Aviso publicado en el Dashboard');
+    switchAdminTab('noticias');
+  } catch {
+    showToast('⚠️ Error guardando en servidor');
+    if (btn) { btn.disabled = false; btn.textContent = editingId ? 'Actualizar Comunicado' : 'Publicar Comunicado'; }
+  }
+}
+
+function editNoticia(id) {
+  const n = (noticias || []).find(x => Number(x.id) === Number(id));
+  if (!n) return showToast('⚠️ No se encontró la noticia');
+
+  window.editingNoticiaId = Number(id);
+  switchAdminTab('noticias');
+
+  setTimeout(() => {
+    const t = document.getElementById('anTitle');
+    const a = document.getElementById('anAuthor');
+    const i = document.getElementById('anImage');
+    const d = document.getElementById('anDetail');
+
+    if (t) t.value = n.titulo || '';
+    if (a) a.value = n.autor || '';
+    if (i) i.value = n.imagen || '';
+    if (d) d.value = n.detalle || '';
+
+    if (t) t.focus();
+  }, 0);
+}
+
+function cancelEditNoticia() {
+  window.editingNoticiaId = null;
+  switchAdminTab('noticias');
+}
+
+async function eliminarNoticia(id) {
+  if (!confirm('¿Eliminar esta noticia del dashboard?')) return;
+  try {
+    await deleteNoticia(id);
+    switchAdminTab('noticias');
+    showToast('🗑️ Aviso borrado');
+  } catch {
+    showToast('⚠️ Error eliminando en servidor');
+  }
+}
+
+// ---------------------------
+// ADMIN: Menú del Día
+// ---------------------------
+function buildAdminMenuDelDia() {
+  return `
+    <div class="card p-6 mb-4 border border-[#e0f5f6] bg-[#f8fdfe]">
+      <h3 class="font-bold text-lg mb-3 text-[#004f5a] flex items-center gap-2"><i data-lucide="utensils" class="w-5 h-5"></i> Menú del Día</h3>
+      <p class="text-gray-600 mb-5">El módulo de Menú del Día ahora tiene su propia sección dedicada con historial semanal, editor de platos y acceso para el usuario Cocina.</p>
+      <div class="flex flex-wrap gap-3">
+        <button onclick="navigateTo('menu', document.querySelector('[data-view=\\'menu\\']'))" class="btn-primary flex items-center gap-2">
+          <i data-lucide="arrow-right-circle" class="w-4 h-4"></i> Ir al Módulo Menú del Día
+        </button>
+      </div>
+    </div>
+    <div class="card p-6 border border-gray-200">
+      <h4 class="font-bold text-[#111] mb-3 flex items-center gap-2"><i data-lucide="image" class="w-4 h-4 text-gray-400"></i> Imagen de menú (legado)</h4>
+      <p class="text-sm text-gray-500 mb-4">Aquí puedes subir una imagen como respaldo. El módulo nuevo tiene prioridad si hay platos publicados hoy.</p>
+      <div class="flex flex-col md:flex-row gap-3">
+        <input id="menuDelDiaFile" type="file" accept="image/*" class="input-field">
+        <button onclick="guardarMenuDelDia()" class="btn-primary">Guardar Imagen</button>
+        <button onclick="eliminarMenuDelDia()" class="btn-outline">Eliminar</button>
+      </div>
+      ${(function(){ const menu = getMenuDelDia(); return menu && menu.src ? `<div class="mt-4"><img src="${menu.src}" alt="Menú legado" class="max-h-[300px] w-auto rounded-lg border border-gray-200"></div>` : '<p class="text-sm text-gray-400 italic mt-3">Sin imagen de respaldo.</p>'; })()}
+    </div>
+  `;
+}
+
+function guardarMenuDelDia() {
+  const input = document.getElementById('menuDelDiaFile');
+  const file = input?.files?.[0];
+  if (!file) return showToast('⚠️ Selecciona una imagen');
+
+  const reader = new FileReader();
+  reader.onload = function (e) {
+    saveMenuDelDia({
+      src: e.target.result,
+      name: file.name,
+      updatedAt: new Date().toISOString()
+    });
+    showToast('✅ Menú del día actualizado');
+    switchAdminTab('menuDelDia');
+  };
+  reader.readAsDataURL(file);
+}
+
+function eliminarMenuDelDia() {
+  if (!confirm('¿Quitar la imagen del menú del día?')) return;
+  clearMenuDelDia();
+  showToast('🗑️ Imagen eliminada');
+  switchAdminTab('menuDelDia');
+}
+
+// ---------------------------
+// ADMIN: Desvinculaciones
+// ---------------------------
+function _buildDesvinculacionesHTML(registros) {
+  const soloRRHH = adminRole === 'rrhh';
+  const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+
+  const sorted = [...registros].sort((a, b) => {
+    if (a.estado !== b.estado) return a.estado === 'pendiente_ad' ? -1 : 1;
+    return 0;
+  });
+
+  const total      = sorted.length;
+  const pendientes = sorted.filter(r => r.estado === 'pendiente_ad').length;
+  const procesados = total - pendientes;
+  const porcentaje = total ? Math.round((procesados / total) * 100) : 0;
+
+  const rows = sorted.map(r => `
+    <tr>
+      <td>${r.mes || ''}</td>
+      <td class="font-medium text-[#111]">${r.nombre || ''}</td>
+      <td>${r.cargo || ''}</td>
+      <td>${r.razon || ''}</td>
+      <td>
+        <span class="status-chip ${r.estado === 'procesado_ad' ? 'status-procesado' : 'status-pendiente'}">
+          ${r.estado === 'procesado_ad' ? 'Procesado AD' : 'Pendiente AD'}
+        </span>
+      </td>
+      <td>${r.fecha || ''}</td>
+      <td class="space-y-2">
+        ${soloRRHH ? (r.estado === 'pendiente_ad'
+          ? `<button onclick="actualizarEstadoDesvinculacion('${r.id}','procesado_ad')" class="btn-outline text-xs">Marcar Procesado</button>`
+          : `<button onclick="actualizarEstadoDesvinculacion('${r.id}','pendiente_ad')" class="btn-outline text-xs">Volver a Pendiente</button>`)
+          : '<span class="text-xs text-gray-400">Solo RRHH</span>'
+        }
+        ${soloRRHH
+          ? `<button onclick="eliminarDesvinculacion('${r.id}')" class="text-[#EB2027] border border-[#EB2027] rounded px-3 py-1 hover:bg-red-50 text-xs font-bold uppercase transition">Eliminar</button>`
+          : ''}
+      </td>
+    </tr>
+  `).join('');
+
+  const formHTML = soloRRHH ? `
+    <div class="card p-6 mb-6 shadow-sm border border-gray-200">
+      <h3 class="font-bold text-lg mb-4 text-[#004f5a] flex items-center gap-2"><i data-lucide="user-minus" class="w-5 h-5"></i> Registrar Desvinculación</h3>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+        <select id="desvMes" class="input-field">
+          <option value="">Mes</option>
+          ${MESES.map(m => `<option value="${m}">${m}</option>`).join('')}
+        </select>
+        <input id="desvNombre" type="text" placeholder="Nombre y Apellido" class="input-field">
+        <input id="desvCargo" type="text" placeholder="Cargo" class="input-field">
+        <input id="desvRazon" type="text" placeholder="Razón" class="input-field">
+      </div>
+      <button id="desvSubmitBtn" onclick="guardarDesvinculacion()" class="btn-primary">Guardar</button>
+    </div>` : '';
+
+  return `
+    ${formHTML}
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-3 mb-6">
+      <div class="card p-4 stats-card"><div class="stats-label">Total</div><div class="stats-value">${total}</div></div>
+      <div class="card p-4 stats-card"><div class="stats-label">Pendientes AD</div><div class="stats-value text-[#b91c1c]">${pendientes}</div></div>
+      <div class="card p-4 stats-card"><div class="stats-label">Procesados AD</div><div class="stats-value text-[#166534]">${procesados}</div></div>
+      <div class="card p-4 stats-card"><div class="stats-label">% Procesado</div><div class="stats-value">${porcentaje}%</div></div>
+    </div>
+    <div class="card overflow-x-auto border-gray-200">
+      <table class="data-table">
+        <thead><tr><th>Mes</th><th>Nombre y Apellido</th><th>Cargo</th><th>Razón</th><th>Estado</th><th>Fecha Registro</th><th>Acciones</th></tr></thead>
+        <tbody>
+          ${rows || '<tr><td colspan="7" class="text-center py-6 text-gray-500 italic">No hay registros.</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function renderDesvinculaciones() {
+  const container = document.getElementById('adminContentContainer');
+  container.innerHTML = '<div class="p-8 text-center text-gray-400">Cargando...</div>';
+  const registros = await getDesvinculaciones();
+  container.innerHTML = _buildDesvinculacionesHTML(registros);
+  if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+async function guardarDesvinculacion() {
+  const mes    = document.getElementById('desvMes').value.trim();
+  const nombre = document.getElementById('desvNombre').value.trim();
+  const cargo  = document.getElementById('desvCargo').value.trim();
+  const razon  = document.getElementById('desvRazon').value.trim();
+
+  if (!mes || !nombre || !cargo || !razon) return showToast('⚠️ Completa todos los campos');
+
+  const btn = document.getElementById('desvSubmitBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+
+  try {
+    await saveDesvinculacion({
+      id: Date.now().toString(),
+      mes, nombre, cargo, razon,
+      fecha: new Date().toLocaleString('es-DO'),
+      estado: 'pendiente_ad'
+    });
+    showToast('✅ Registro guardado');
+    renderDesvinculaciones();
+  } catch {
+    showToast('⚠️ Error guardando en servidor');
+    if (btn) { btn.disabled = false; btn.textContent = 'Guardar'; }
+  }
+}
+
+async function actualizarEstadoDesvinculacion(id, estado) {
+  const registros = await getDesvinculaciones();
+  const registro  = registros.find(r => String(r.id) === String(id));
+  if (!registro) return showToast('⚠️ Registro no encontrado');
+  try {
+    await updateDesvinculacion({ ...registro, estado });
+    showToast('✅ Estado actualizado');
+    renderDesvinculaciones();
+  } catch {
+    showToast('⚠️ Error actualizando en servidor');
+  }
+}
+
+async function eliminarDesvinculacion(id) {
+  if (!confirm('¿Eliminar este registro?')) return;
+  try {
+    await deleteDesvinculacion(id);
+    showToast('🗑️ Registro eliminado');
+    renderDesvinculaciones();
+  } catch {
+    showToast('⚠️ Error eliminando en servidor');
+  }
+}
+
+// ---------------------------
+// ADMIN: Fallback de Portales
+// ---------------------------
+function buildAdminPortales() {
+  return '<div class="card p-10 text-center"><i data-lucide="grid" class="w-12 h-12 text-gray-300 mx-auto mb-4"></i><h3 class="font-bold text-gray-600">Configuración de Links</h3><p class="text-sm mt-2 text-gray-400">Módulo gestionado desde Base de Datos</p></div>';
+}
